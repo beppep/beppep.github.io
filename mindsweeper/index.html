@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind Sweeper</title>
+<style>
+  :root {
+    --bg: #15171d; --panel: #1f232c; --cell: #2b303b; --cell-hi: #353b48;
+    --text: #e6e8ee; --muted: #8a90a0; --safe: #1f3a2c; --safe-text: #7fe0a5;
+    --flag: #4a2a2e; --flag-text: #ff9aa5; --boom: #b3263a; --accent: #f0c05a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 16px;
+    -webkit-user-select: none; user-select: none;
+  }
+  h1 { margin: 4px 0 12px; font-size: 26px; letter-spacing: 1px; }
+  h1 span { color: var(--accent); }
+  .bar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+    margin-bottom: 12px;
+  }
+  button, select {
+    font: inherit; font-size: 15px; color: var(--text); background: var(--panel);
+    border: 1px solid #3a4050; border-radius: 8px; padding: 7px 12px; cursor: pointer;
+  }
+  button.on { background: var(--flag); color: var(--flag-text); border-color: var(--flag-text); }
+  .stat { background: var(--panel); border-radius: 8px; padding: 7px 12px; font-variant-numeric: tabular-nums; }
+  #board {
+    --size: 40px;
+    display: grid; gap: 3px; padding: 8px; background: var(--panel); border-radius: 10px;
+    touch-action: manipulation;
+  }
+  .c {
+    width: var(--size); height: var(--size); border-radius: 5px; border: none; padding: 0;
+    background: var(--cell); color: var(--text);
+    font-size: calc(var(--size) * 0.5); font-weight: 700; position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .c:hover { background: var(--cell-hi); }
+  .c.safe { background: var(--safe); color: var(--safe-text); cursor: default; }
+  .c.flag { background: var(--flag); color: var(--flag-text); }
+  .c.flag::after {
+    content: "⚑"; position: absolute; top: 1px; right: 3px; font-size: calc(var(--size) * 0.28);
+  }
+  .c.mine { background: #3a2026; color: var(--flag-text); }
+  .c.boom { background: var(--boom); color: #fff; }
+  .c.mine s { opacity: 0.7; }
+  .c .truth {
+    position: absolute; bottom: 1px; right: 3px; font-size: calc(var(--size) * 0.26);
+    font-weight: 600; color: #fff; opacity: 0.85;
+  }
+  .c.wrongflag { outline: 2px dashed var(--accent); outline-offset: -3px; }
+  #msg { min-height: 28px; margin: 12px 0 4px; font-size: 18px; font-weight: 600; text-align: center; }
+  .rules { max-width: 520px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .rules b { color: var(--text); }
+</style>
+</head>
+<body>
+<h1>Mind <span>Sweeper</span></h1>
+
+<div class="bar">
+  <select id="size" aria-label="Board size">
+    <option value="7,7,8">Small 7×7</option>
+    <option value="9,9,14" selected>Medium 9×9</option>
+    <option value="12,12,26">Large 12×12</option>
+    <option value="16,16,45">Huge 16×16</option>
+  </select>
+  <select id="rule" aria-label="What mines say">
+    <option value="lie" selected>Mines lie</option>
+    <option value="random">Mines say anything</option>
+    <option value="truth">Mines tell the truth</option>
+  </select>
+  <button id="new">New game</button>
+  <button id="mode" title="On touch screens: tap to flag instead of reveal">⚑ Flag mode</button>
+</div>
+<div class="bar">
+  <div class="stat">Mines left: <b id="left">0</b></div>
+  <div class="stat">Time: <b id="time">0</b></div>
+</div>
+
+<div id="board"></div>
+<div id="msg"></div>
+
+<div class="rules">
+  <p>Every square shows a number. <b>Safe squares tell the truth</b>: the number is how many
+  mines touch them (8 neighbours). <span id="mineRule"></span></p>
+  <p>The mine total is known, and every board has exactly one answer.
+  <b>Left-click</b> (tap) to reveal a safe square. <b>Right-click</b> (long press, or Flag mode)
+  to flag a liar. Reveal every safe square to win. Reveal a mine and you lose.</p>
+</div>
+
+<script src="puzzle.js"></script>
+<script>
+"use strict";
+const boardEl = document.getElementById("board");
+const msgEl = document.getElementById("msg");
+const leftEl = document.getElementById("left");
+const timeEl = document.getElementById("time");
+const sizeEl = document.getElementById("size");
+const modeBtn = document.getElementById("mode");
+const ruleEl = document.getElementById("rule");
+const RULE_TEXT = {
+  lie: "<b>Mines lie</b>: their number is always wrong.",
+  random: "<b>Mines say anything</b>: their number is random, and it can be right by chance.",
+  truth: "<b>Mines tell the truth too</b>: every number is the real count.",
+};
+
+let P = null;            // the puzzle
+let state = null;        // per cell: 0 hidden, 1 revealed, 2 flagged
+let cells = [];
+let over = false, flagMode = false, safeLeft = 0;
+let startTime = 0, timer = null;
+
+function newGame() {
+  const [w, h, m] = sizeEl.value.split(",").map(Number);
+  document.getElementById("mineRule").innerHTML = RULE_TEXT[ruleEl.value];
+  P = Puzzle.generate(w, h, m, ruleEl.value);
+  if (!P) { msgEl.textContent = "Could not make a board. Try again."; return; }
+  state = new Uint8Array(w * h);
+  safeLeft = w * h - m;
+  over = false;
+  msgEl.textContent = "";
+  clearInterval(timer); timer = null; startTime = 0; timeEl.textContent = "0";
+
+  const avail = Math.min(window.innerWidth - 32 - 16, 640);
+  const size = Math.max(22, Math.min(44, Math.floor((avail - (w - 1) * 3) / w)));
+  boardEl.style.setProperty("--size", size + "px");
+  boardEl.style.gridTemplateColumns = `repeat(${w}, var(--size))`;
+  boardEl.innerHTML = "";
+  cells = [];
+  for (let i = 0; i < w * h; i++) {
+    const b = document.createElement("button");
+    b.className = "c";
+    b.textContent = P.shown[i];
+    hookCell(b, i);
+    boardEl.appendChild(b);
+    cells.push(b);
+  }
+  updateLeft();
+}
+
+function hookCell(b, i) {
+  let pressTimer = null, longPressed = false;
+  b.addEventListener("contextmenu", e => { e.preventDefault(); });
+  b.addEventListener("pointerdown", e => {
+    if (e.button === 2) { toggleFlag(i); return; }
+    if (e.pointerType === "mouse") return;
+    longPressed = false;
+    pressTimer = setTimeout(() => { longPressed = true; toggleFlag(i); }, 420);
+  });
+  const cancel = () => { clearTimeout(pressTimer); pressTimer = null; };
+  b.addEventListener("pointerup", cancel);
+  b.addEventListener("pointerleave", cancel);
+  b.addEventListener("pointercancel", cancel);
+  b.addEventListener("click", e => {
+    if (longPressed) { longPressed = false; return; }
+    if (flagMode) toggleFlag(i); else reveal(i);
+  });
+}
+
+function startClock() {
+  if (timer) return;
+  startTime = Date.now();
+  timer = setInterval(() => {
+    timeEl.textContent = Math.floor((Date.now() - startTime) / 1000);
+  }, 250);
+}
+
+function toggleFlag(i) {
+  if (over || state[i] === 1) return;
+  startClock();
+  state[i] = state[i] === 2 ? 0 : 2;
+  cells[i].classList.toggle("flag", state[i] === 2);
+  updateLeft();
+}
+
+function reveal(i) {
+  if (over || state[i] !== 0) return;
+  startClock();
+  if (P.mines[i]) { lose(i); return; }
+  state[i] = 1;
+  cells[i].classList.add("safe");
+  if (--safeLeft === 0) win();
+}
+
+function updateLeft() {
+  let flags = 0;
+  for (const s of state) if (s === 2) flags++;
+  leftEl.textContent = P.m - flags;
+}
+
+function trueCount(i) {
+  let c = 0;
+  for (const k of P.nb[i]) c += P.mines[k];
+  return c;
+}
+
+function lose(hit) {
+  over = true;
+  clearInterval(timer);
+  for (let i = 0; i < state.length; i++) {
+    const b = cells[i];
+    if (P.mines[i]) {
+      b.classList.remove("flag");
+      b.classList.add("mine");
+      const t = trueCount(i);
+      b.innerHTML = P.shown[i] === t ? `${t}` : `<s>${P.shown[i]}</s><span class="truth">${t}</span>`;
+    } else if (state[i] === 2) {
+      b.classList.add("wrongflag");
+    }
+  }
+  cells[hit].classList.add("boom");
+  msgEl.textContent = "Boom. That square was a mine. (Small number = the real count.)";
+}
+
+function win() {
+  over = true;
+  clearInterval(timer);
+  for (let i = 0; i < state.length; i++)
+    if (P.mines[i]) { cells[i].classList.add("flag"); state[i] = 2; }
+  updateLeft();
+  msgEl.textContent = `You found every liar in ${timeEl.textContent} s!`;
+}
+
+modeBtn.addEventListener("click", () => {
+  flagMode = !flagMode;
+  modeBtn.classList.toggle("on", flagMode);
+});
+document.getElementById("new").addEventListener("click", newGame);
+sizeEl.addEventListener("change", newGame);
+ruleEl.addEventListener("change", newGame);
+newGame();
+</script>
+</body>
+</html>
