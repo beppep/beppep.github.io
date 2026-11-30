@@ -182,9 +182,22 @@ function reveal(i) {
   if (over || state[i] !== 0) return;
   startClock();
   if (P.mines[i]) { lose(i); return; }
+  // A revealed safe 0 is true, so all its neighbours are safe: reveal them too,
+  // and keep going through any zeros among them. Flagged squares are skipped.
+  const stack = [i];
   state[i] = 1;
-  cells[i].classList.add("safe");
-  if (--safeLeft === 0) win();
+  while (stack.length) {
+    const j = stack.pop();
+    cells[j].classList.add("safe");
+    safeLeft--;
+    if (P.shown[j] !== 0) continue;
+    for (const k of P.nb[j]) {
+      if (state[k] !== 0) continue;
+      state[k] = 1;
+      stack.push(k);
+    }
+  }
+  if (safeLeft === 0) win();
 }
 
 function updateLeft() {
