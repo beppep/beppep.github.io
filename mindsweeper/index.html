@@ -64,10 +64,10 @@
 
 <div class="bar">
   <select id="size" aria-label="Board size">
-    <option value="7,7,8">Small 7×7</option>
-    <option value="9,9,14" selected>Medium 9×9</option>
-    <option value="12,12,26">Large 12×12</option>
-    <option value="16,16,45">Huge 16×16</option>
+    <option value="7">Small 7×7</option>
+    <option value="9" selected>Medium 9×9</option>
+    <option value="12">Large 12×12</option>
+    <option value="16">Huge 16×16</option>
   </select>
   <select id="rule" aria-label="What mines say">
     <option value="lie" selected>Mines lie</option>
@@ -103,6 +103,9 @@ const timeEl = document.getElementById("time");
 const sizeEl = document.getElementById("size");
 const modeBtn = document.getElementById("mode");
 const ruleEl = document.getElementById("rule");
+// Share of squares that are mines, per rule. More lying mines still give
+// boards with one answer; random numbers give less information.
+const MINE_SHARE = { lie: 0.35, random: 0.22, truth: 0.25 };
 const RULE_TEXT = {
   lie: "<b>Mines lie</b>: their number is always wrong.",
   random: "<b>Mines say anything</b>: their number is random, and it can be right by chance.",
@@ -116,7 +119,8 @@ let over = false, flagMode = false, safeLeft = 0;
 let startTime = 0, timer = null;
 
 function newGame() {
-  const [w, h, m] = sizeEl.value.split(",").map(Number);
+  const w = Number(sizeEl.value), h = w;
+  const m = Math.round(w * h * MINE_SHARE[ruleEl.value]);
   document.getElementById("mineRule").innerHTML = RULE_TEXT[ruleEl.value];
   P = Puzzle.generate(w, h, m, ruleEl.value);
   if (!P) { msgEl.textContent = "Could not make a board. Try again."; return; }
