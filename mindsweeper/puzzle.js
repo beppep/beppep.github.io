@@ -1,4 +1,4 @@
-// Mind Sweeper board logic. Works in the browser and in node (for tests).
+// Mindsweeper board logic. Works in the browser and in node (for tests).
 //
 // Every cell shows a number. A safe cell shows the true count of mines in its
 // 8 neighbours. What a mine shows depends on the rule:
